@@ -1,9 +1,14 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'ai_service.dart';
 
 class ClaudeCodeService implements AiService {
   bool _authenticated = false;
   final List<Map<String, String>> _history = [];
+
+  /// Exposed for testing only.
+  @visibleForTesting
+  int get historyLength => _history.length;
 
   @override
   String get name => 'Claude';
@@ -75,9 +80,12 @@ class ClaudeCodeService implements AiService {
     required String userMessage,
     required String systemContext,
   }) async {
+    // Not concurrent-safe: calling this method while another call is in flight
+    // will produce interleaved history. The UI prevents this with an _isSending flag.
     // Build system prompt with history context
     final fullSystem = _buildSystemWithHistory(systemContext);
 
+    // Current user message goes to -p; history here contains only prior turns.
     _history.add({'role': 'user', 'content': userMessage});
 
     final result = await _run(
@@ -113,7 +121,7 @@ class ClaudeCodeService implements AiService {
   String _buildSystemWithHistory(String systemContext) {
     if (_history.isEmpty) return systemContext;
     final buf = StringBuffer(systemContext);
-    buf.writeln('\n\n--- Conversation so far ---');
+    buf.writeln('\n--- Conversation so far ---');
     for (final turn in _history) {
       final role = turn['role'] == 'user' ? 'User' : 'Assistant';
       buf.writeln('$role: ${turn['content']}');

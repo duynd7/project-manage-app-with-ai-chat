@@ -15,9 +15,9 @@ void main() {
 
     test('clearHistory empties history', () {
       final svc = ClaudeCodeService();
-      svc.clearHistory();
-      // No exception thrown, history is cleared
-      expect(svc.isAuthenticatedSync, isFalse);
+      // Manually trigger what sendMessage would do (whitebox)
+      svc.clearHistory(); // should be a no-op on empty history
+      expect(svc.historyLength, equals(0));
     });
   });
 }
