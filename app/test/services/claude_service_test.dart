@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_manage/models/resource.dart';
-import 'package:project_manage/services/claude_service.dart';
+import 'package:project_manage/services/ai_service.dart';
 
 void main() {
-  group('ClaudeService.buildContext', () {
+  group('AiService.buildContext', () {
     test('includes project name', () {
-      final context = ClaudeService.buildContext(
+      final context = AiService.buildContext(
         projectName: 'Alpha Project',
         windowStart: DateTime(2026, 3, 16),
         windowEnd: DateTime(2026, 4, 13),
@@ -28,7 +28,7 @@ void main() {
           isEnterprise: false, isGeneric: false, taskIds: [],
         ),
       ];
-      final context = ClaudeService.buildContext(
+      final context = AiService.buildContext(
         projectName: 'Test',
         windowStart: DateTime(2026, 3, 16),
         windowEnd: DateTime(2026, 4, 13),
@@ -40,3 +40,4 @@ void main() {
     });
   });
 }
+
