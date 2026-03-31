@@ -52,10 +52,10 @@ dependencies:
   # UUID Generation
   uuid: ^4.5.1
 
-  # HTTP client for Claude API
+  # HTTP client for Gemini API
   http: ^1.2.2
 
-  # Secure storage for Claude API key
+  # Secure storage for Gemini API key
   flutter_secure_storage: ^9.2.2
 
   # Open URLs in browser
