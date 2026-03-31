@@ -1,0 +1,13 @@
+{
+  "name": "project-manage",
+  "version": "1.0.0",
+  "description": "Flutter project management application",
+  "scripts": {
+    "start": "cd app && flutter run",
+    "build": "cd app && flutter build windows",
+    "build:web": "cd app && flutter build web",
+    "test": "cd app && flutter test",
+    "clean": "cd app && flutter clean",
+    "get": "cd app && flutter pub get"
+  }
+}

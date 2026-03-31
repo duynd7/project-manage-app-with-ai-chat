@@ -1,0 +1,75 @@
+<h2>Overall App Layout</h2>
+<p class="subtitle">You're adding a Gantt chart, Team Planner, and a side chat panel. How should the main screen be structured?</p>
+
+<div class="cards">
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div style="display:flex;height:180px;gap:4px;font-size:11px;">
+        <div style="display:flex;flex-direction:column;flex:1;gap:4px;">
+          <div class="mock-nav" style="height:36px;display:flex;align-items:center;padding:0 12px;font-weight:600;">📁 Project Manager</div>
+          <div style="display:flex;gap:4px;padding:0 8px;">
+            <div style="background:#4f8ef7;color:white;padding:4px 10px;border-radius:4px;font-size:10px;">Gantt</div>
+            <div style="background:#eee;padding:4px 10px;border-radius:4px;font-size:10px;">Team Planner</div>
+            <div style="background:#eee;padding:4px 10px;border-radius:4px;font-size:10px;">Tasks</div>
+          </div>
+          <div style="display:flex;flex:1;gap:4px;padding:4px 8px;">
+            <div class="mock-content" style="flex:1;background:#f8f9fa;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#666;">Gantt / Team Planner (full width)</div>
+            <div style="width:220px;background:#1a1a2e;border-radius:6px;display:flex;flex-direction:column;padding:8px;gap:6px;">
+              <div style="color:#7c83fd;font-size:10px;font-weight:600;">Claude Chat</div>
+              <div style="flex:1;background:#252540;border-radius:4px;"></div>
+              <div style="background:#252540;border-radius:4px;height:20px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A — Tabs + Right Chat Panel</h3>
+      <p>Top tabs switch between Gantt / Team Planner / Tasks. Chat panel is always visible on the right side. Clean, workspace feel.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div style="display:flex;height:180px;gap:4px;font-size:11px;">
+        <div style="width:140px;background:#1e1e2e;border-radius:6px;display:flex;flex-direction:column;padding:8px;gap:8px;">
+          <div style="color:#fff;font-size:10px;font-weight:600;padding-bottom:4px;border-bottom:1px solid #333;">📁 Projects</div>
+          <div style="color:#7c83fd;font-size:10px;">▶ Gantt Chart</div>
+          <div style="color:#aaa;font-size:10px;">  Team Planner</div>
+          <div style="color:#aaa;font-size:10px;">  Task List</div>
+          <div style="margin-top:auto;color:#7c83fd;font-size:10px;">💬 Claude Chat</div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
+          <div class="mock-nav" style="height:36px;display:flex;align-items:center;padding:0 12px;font-size:11px;font-weight:600;">Gantt Chart</div>
+          <div class="mock-content" style="flex:1;background:#f8f9fa;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#666;">View Content</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B — Left Sidebar Navigation</h3>
+      <p>Sidebar lists project views and has a Chat button at the bottom that opens a panel. More room for the chart. Common in tools like Jira/Linear.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="c" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div style="display:flex;height:180px;gap:4px;font-size:11px;flex-direction:column;">
+        <div class="mock-nav" style="height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;">
+          <span style="font-weight:600;">📁 Project Manager</span>
+          <div style="display:flex;gap:8px;">
+            <div style="background:#4f8ef7;color:white;padding:3px 8px;border-radius:4px;font-size:10px;">Gantt</div>
+            <div style="background:#eee;padding:3px 8px;border-radius:4px;font-size:10px;">Team</div>
+            <div style="background:#eee;padding:3px 8px;border-radius:4px;font-size:10px;">Tasks</div>
+            <div style="background:#1a1a2e;color:#7c83fd;padding:3px 8px;border-radius:4px;font-size:10px;">💬</div>
+          </div>
+        </div>
+        <div style="flex:1;background:#f8f9fa;border-radius:6px;margin:4px;display:flex;align-items:center;justify-content:center;color:#666;">Full width chart area</div>
+        <div style="height:0;overflow:hidden;background:#1a1a2e;border-radius:6px;margin:0 4px;transition:height 0.3s;display:flex;align-items:center;justify-content:center;color:#7c83fd;font-size:10px;">Chat slides up from bottom</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C — Tabs + Floating Chat Toggle</h3>
+      <p>Tabs at top, chat toggled via a button (slides up from bottom or opens as a floating panel). Maximizes chart space when not chatting.</p>
+    </div>
+  </div>
+</div>
