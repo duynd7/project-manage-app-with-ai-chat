@@ -1,7 +1,76 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/project_provider.dart';
-import '../services/claude_service.dart';
+import '../services/ai_service.dart';
+import '../services/claude_code_service.dart';
+import '../services/gemini_service.dart';
+
+enum AiProvider { claude, gemini }
+
+extension AiProviderExtension on AiProvider {
+  String get displayName => name[0].toUpperCase() + name.substring(1);
+
+  AiService get service {
+    switch (this) {
+      case AiProvider.claude:
+        return _claudeService;
+      case AiProvider.gemini:
+        return _geminiService;
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case AiProvider.claude:
+        return 'Claude Code not found or not logged in.\n'
+            'Make sure Claude Code is installed, then click Login.';
+      case AiProvider.gemini:
+        return 'Enter your Google AI API key. '
+            'Get one at aistudio.google.com/app/apikey.';
+    }
+  }
+
+  String get apiKeyHint {
+    switch (this) {
+      case AiProvider.claude:
+        return 'sk-ant-...';
+      case AiProvider.gemini:
+        return 'AIza...';
+    }
+  }
+
+  String get connectPrompt {
+    switch (this) {
+      case AiProvider.claude:
+        return 'Connect Claude Code to ask questions\nabout this project';
+      case AiProvider.gemini:
+        return 'Connect Gemini to ask questions\nabout this project';
+    }
+  }
+
+  String get hintText {
+    switch (this) {
+      case AiProvider.claude:
+        return 'Ask Claude about your project…';
+      case AiProvider.gemini:
+        return 'Ask Gemini about your project…';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case AiProvider.claude:
+        return Icons.smart_toy;
+      case AiProvider.gemini:
+        return Icons.auto_awesome;
+    }
+  }
+}
+
+// Singleton instances shared across the app
+final _claudeService = ClaudeCodeService();
+final _geminiService = GeminiService();
 
 class ChatMessage {
   final String text;
@@ -17,23 +86,31 @@ class ChatPanel extends StatefulWidget {
 }
 
 class _ChatPanelState extends State<ChatPanel> {
-  final _service = ClaudeService();
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final List<ChatMessage> _messages = [];
-  bool _isAuthenticated = false;
+  AiProvider _selectedProvider = AiProvider.claude;
   bool _isSending = false;
+  bool _isReady = false;
   final _apiKeyController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _checkAuth();
+    _init();
   }
 
-  Future<void> _checkAuth() async {
-    final auth = await _service.isAuthenticated;
-    if (mounted) setState(() => _isAuthenticated = auth);
+  Future<void> _init() async {
+    await _claudeService.isAuthenticated;
+    await _geminiService.isAuthenticated;
+    if (mounted) {
+      setState(() {
+        _isReady = true;
+        if (_geminiService.isAuthenticatedSync) {
+          _selectedProvider = AiProvider.gemini;
+        }
+      });
+    }
   }
 
   @override
@@ -44,37 +121,37 @@ class _ChatPanelState extends State<ChatPanel> {
     super.dispose();
   }
 
+  AiService get _activeService => _selectedProvider.service;
+
+  bool get _isAuthenticated => _activeService.isAuthenticatedSync;
+
   Future<void> _showApiKeyDialog() async {
     _apiKeyController.clear();
+    final provider = _selectedProvider;
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Connect to Claude'),
+        title: Text('Connect to ${provider.displayName}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-                'Enter your Anthropic API key. '
-                'You can find it at console.anthropic.com.',
-                style: TextStyle(fontSize: 13)),
+            Text(provider.description, style: const TextStyle(fontSize: 13)),
             const SizedBox(height: 12),
             TextField(
               controller: _apiKeyController,
               obscureText: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'API Key',
-                hintText: 'sk-ant-...',
-                border: OutlineInputBorder(),
+                hintText: provider.apiKeyHint,
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              _service.openApiKeyPage();
-            },
+            onPressed: () => provider.service.openApiKeyPage(),
             child: const Text('Get Key'),
           ),
           TextButton(
@@ -85,11 +162,10 @@ class _ChatPanelState extends State<ChatPanel> {
             onPressed: () async {
               final key = _apiKeyController.text.trim();
               if (key.isNotEmpty) {
-                await _service.saveApiKey(key);
-                if (mounted) {
-                  // ignore: use_build_context_synchronously
+                await provider.service.saveApiKey(key);
+                if (ctx.mounted) {
                   Navigator.pop(ctx);
-                  setState(() => _isAuthenticated = true);
+                  if (mounted) setState(() {});
                 }
               }
             },
@@ -100,13 +176,20 @@ class _ChatPanelState extends State<ChatPanel> {
     );
   }
 
+  Future<void> _disconnect() async {
+    await _claudeService.clearApiKey();
+    await _geminiService.clearApiKey();
+    setState(() {
+      _messages.clear();
+    });
+  }
+
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty || _isSending) return;
 
-    // Capture context data synchronously before any async gaps
     final provider = context.read<ProjectProvider>();
-    final systemContext = ClaudeService.buildContext(
+    final systemContext = AiService.buildContext(
       projectName: provider.currentProject?.name ?? 'Project',
       windowStart: provider.filterWindowStart,
       windowEnd: provider.filterWindowEnd,
@@ -122,7 +205,7 @@ class _ChatPanelState extends State<ChatPanel> {
     _scrollToBottom();
 
     try {
-      final reply = await _service.sendMessage(
+      final reply = await _activeService.sendMessage(
         userMessage: text,
         systemContext: systemContext,
       );
@@ -135,8 +218,8 @@ class _ChatPanelState extends State<ChatPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _messages.add(ChatMessage(
-              text: 'Error: ${e.toString()}', isUser: false));
+          _messages.add(
+              ChatMessage(text: 'Error: ${e.toString()}', isUser: false));
         });
       }
     } finally {
@@ -169,7 +252,9 @@ class _ChatPanelState extends State<ChatPanel> {
       child: Column(
         children: [
           _buildHeader(),
-          if (!_isAuthenticated)
+          if (!_isReady)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (!_isAuthenticated)
             _buildConnectPrompt()
           else ...[
             Expanded(child: _buildMessageList()),
@@ -186,29 +271,36 @@ class _ChatPanelState extends State<ChatPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        border: Border(
-            bottom: BorderSide(color: Theme.of(context).dividerColor)),
+        border:
+            Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
       ),
       child: Row(
         children: [
-          Icon(Icons.smart_toy,
-              size: 18,
-              color: Theme.of(context).colorScheme.primary),
+          Icon(_selectedProvider.icon,
+              size: 18, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
-          const Text('Claude',
-              style:
-                  TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          PopupMenuButton<AiProvider>(
+            initialValue: _selectedProvider,
+            onSelected: (p) => setState(() => _selectedProvider = p),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_selectedProvider.displayName,
+                    style:
+                        const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                const Icon(Icons.arrow_drop_down, size: 16),
+              ],
+            ),
+            itemBuilder: (_) => [
+              _providerMenuItem(AiProvider.claude),
+              _providerMenuItem(AiProvider.gemini),
+            ],
+          ),
           const Spacer(),
           if (_isAuthenticated)
             IconButton(
               icon: const Icon(Icons.logout, size: 16),
-              onPressed: () async {
-                await _service.clearApiKey();
-                setState(() {
-                  _isAuthenticated = false;
-                  _messages.clear();
-                });
-              },
+              onPressed: _disconnect,
               tooltip: 'Disconnect',
             ),
         ],
@@ -216,7 +308,27 @@ class _ChatPanelState extends State<ChatPanel> {
     );
   }
 
+  PopupMenuItem<AiProvider> _providerMenuItem(AiProvider provider) {
+    final authenticated = provider.service.isAuthenticatedSync;
+    return PopupMenuItem(
+      value: provider,
+      child: Row(
+        children: [
+          Icon(provider.icon, size: 16),
+          const SizedBox(width: 8),
+          Text(provider.displayName),
+          if (authenticated)
+            const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Icon(Icons.check, size: 14, color: Colors.green),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildConnectPrompt() {
+    final isClaude = _selectedProvider == AiProvider.claude;
     return Expanded(
       child: Center(
         child: Padding(
@@ -225,18 +337,31 @@ class _ChatPanelState extends State<ChatPanel> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.link_off,
-                  size: 48,
-                  color: Theme.of(context).colorScheme.outline),
+                  size: 48, color: Theme.of(context).colorScheme.outline),
               const SizedBox(height: 16),
-              const Text('Connect Claude to ask questions\nabout this project',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13)),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _showApiKeyDialog,
-                icon: const Icon(Icons.key, size: 16),
-                label: const Text('Connect'),
+              Text(
+                _selectedProvider.connectPrompt,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
               ),
+              const SizedBox(height: 16),
+              if (isClaude) ...[
+                FilledButton.icon(
+                  onPressed: _launchClaudeLogin,
+                  icon: const Icon(Icons.open_in_browser, size: 16),
+                  label: const Text('Login'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _retryAuth,
+                  child: const Text('Retry'),
+                ),
+              ] else
+                FilledButton.icon(
+                  onPressed: _showApiKeyDialog,
+                  icon: const Icon(Icons.key, size: 16),
+                  label: const Text('Connect'),
+                ),
             ],
           ),
         ),
@@ -244,11 +369,30 @@ class _ChatPanelState extends State<ChatPanel> {
     );
   }
 
+  Future<void> _launchClaudeLogin() async {
+    try {
+      await Process.run('claude', ['login']);
+    } catch (_) {
+      try {
+        await Process.run('claude.cmd', ['login']);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _retryAuth() async {
+    setState(() => _isReady = false);
+    await _claudeService.isAuthenticated;
+    await _geminiService.isAuthenticated;
+    if (mounted) setState(() => _isReady = true);
+  }
+
   Widget _buildMessageList() {
     if (_messages.isEmpty) {
-      return const Center(
-        child: Text('Ask Claude about your project',
-            style: TextStyle(fontSize: 12, color: Colors.grey)),
+      return Center(
+        child: Text(
+          _selectedProvider.hintText,
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
       );
     }
     return ListView.builder(
@@ -263,8 +407,7 @@ class _ChatPanelState extends State<ChatPanel> {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        border: Border(
-            top: BorderSide(color: Theme.of(context).dividerColor)),
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
       ),
       child: Row(
         children: [
@@ -274,12 +417,12 @@ class _ChatPanelState extends State<ChatPanel> {
               minLines: 1,
               maxLines: 3,
               style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: 'Ask about this project…',
-                hintStyle: TextStyle(fontSize: 13),
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: _selectedProvider.hintText,
+                hintStyle: const TextStyle(fontSize: 13),
+                border: const OutlineInputBorder(),
                 contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 isDense: true,
               ),
               onSubmitted: (_) => _send(),
@@ -289,8 +432,7 @@ class _ChatPanelState extends State<ChatPanel> {
           IconButton(
             icon: _isSending
                 ? const SizedBox(
-                    width: 16,
-                    height: 16,
+                    width: 16, height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.send, size: 18),
             onPressed: _isSending ? null : _send,
