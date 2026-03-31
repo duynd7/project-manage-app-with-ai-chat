@@ -177,8 +177,7 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   Future<void> _disconnect() async {
-    await _claudeService.clearApiKey();
-    await _geminiService.clearApiKey();
+    await _activeService.clearApiKey();
     setState(() {
       _messages.clear();
     });
@@ -370,12 +369,22 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   Future<void> _launchClaudeLogin() async {
+    bool started = false;
     try {
-      await Process.run('claude', ['login']);
+      await Process.start('claude', ['login']);
+      started = true;
     } catch (_) {
       try {
-        await Process.run('claude.cmd', ['login']);
+        await Process.start('claude.cmd', ['login']);
+        started = true;
       } catch (_) {}
+    }
+    if (!started && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Claude Code not found. Please install it first.'),
+        ),
+      );
     }
   }
 
@@ -383,7 +392,15 @@ class _ChatPanelState extends State<ChatPanel> {
     setState(() => _isReady = false);
     await _claudeService.isAuthenticated;
     await _geminiService.isAuthenticated;
-    if (mounted) setState(() => _isReady = true);
+    if (!mounted) return;
+    setState(() => _isReady = true);
+    if (!_isAuthenticated) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Not authenticated. Complete browser login and retry.'),
+        ),
+      );
+    }
   }
 
   Widget _buildMessageList() {
