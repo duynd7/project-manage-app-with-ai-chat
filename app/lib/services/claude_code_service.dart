@@ -75,6 +75,49 @@ class ClaudeCodeService implements AiService {
     required String userMessage,
     required String systemContext,
   }) async {
-    throw UnimplementedError('sendMessage not yet implemented');
+    // Build system prompt with history context
+    final fullSystem = _buildSystemWithHistory(systemContext);
+
+    _history.add({'role': 'user', 'content': userMessage});
+
+    final result = await _run(
+      _claudeCmd,
+      ['--print', '-p', userMessage, '--system', fullSystem],
+      timeout: 30,
+    );
+
+    if (result.exitCode != 0) {
+      _history.removeLast();
+      final err = result.stderr.toString().trim();
+      if (err.toLowerCase().contains('login') ||
+          err.toLowerCase().contains('auth') ||
+          err.toLowerCase().contains('unauthorized')) {
+        _authenticated = false;
+        throw Exception('Not logged in. Please run `claude login`.');
+      }
+      throw Exception('Claude error: $err');
+    }
+
+    final reply = result.stdout.toString().trim();
+    if (reply.isEmpty) {
+      _history.removeLast();
+      throw Exception('No response from Claude.');
+    }
+
+    _history.add({'role': 'assistant', 'content': reply});
+    return reply;
+  }
+
+  /// Appends prior conversation turns to the system context so Claude
+  /// has conversation history (CLI does not support multi-turn natively).
+  String _buildSystemWithHistory(String systemContext) {
+    if (_history.isEmpty) return systemContext;
+    final buf = StringBuffer(systemContext);
+    buf.writeln('\n\n--- Conversation so far ---');
+    for (final turn in _history) {
+      final role = turn['role'] == 'user' ? 'User' : 'Assistant';
+      buf.writeln('$role: ${turn['content']}');
+    }
+    return buf.toString();
   }
 }

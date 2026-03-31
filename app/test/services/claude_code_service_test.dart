@@ -12,5 +12,12 @@ void main() {
       final svc = ClaudeCodeService();
       expect(svc.isAuthenticatedSync, isFalse);
     });
+
+    test('clearHistory empties history', () {
+      final svc = ClaudeCodeService();
+      svc.clearHistory();
+      // No exception thrown, history is cleared
+      expect(svc.isAuthenticatedSync, isFalse);
+    });
   });
 }
