@@ -34,7 +34,7 @@ extension AiProviderExtension on AiProvider {
   String get apiKeyHint {
     switch (this) {
       case AiProvider.claude:
-        return 'sk-ant-...';
+        return ''; // Claude uses CLI auth, not an API key
       case AiProvider.gemini:
         return 'AIza...';
     }
@@ -296,7 +296,7 @@ class _ChatPanelState extends State<ChatPanel> {
             ],
           ),
           const Spacer(),
-          if (_isAuthenticated)
+          if (_isAuthenticated && _selectedProvider != AiProvider.claude)
             IconButton(
               icon: const Icon(Icons.logout, size: 16),
               onPressed: _disconnect,
@@ -371,11 +371,11 @@ class _ChatPanelState extends State<ChatPanel> {
   Future<void> _launchClaudeLogin() async {
     bool started = false;
     try {
-      await Process.start('claude', ['login']);
+      await Process.run('claude', ['login']);
       started = true;
     } catch (_) {
       try {
-        await Process.start('claude.cmd', ['login']);
+        await Process.run('claude.cmd', ['login']);
         started = true;
       } catch (_) {}
     }
