@@ -369,22 +369,17 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   Future<void> _launchClaudeLogin() async {
-    bool started = false;
     try {
-      await Process.run('claude', ['login']);
-      started = true;
+      // runInShell: true is required on Windows to execute .cmd files via PATH
+      await Process.run('claude', ['login'], runInShell: true);
     } catch (_) {
-      try {
-        await Process.run('claude.cmd', ['login']);
-        started = true;
-      } catch (_) {}
-    }
-    if (!started && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Claude Code not found. Please install it first.'),
-        ),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Claude Code not found. Please install it first.'),
+          ),
+        );
+      }
     }
   }
 
