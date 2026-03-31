@@ -34,10 +34,7 @@ class ClaudeCodeService implements AiService {
   }
 
   /// On Windows `claude` may be `claude.cmd`.
-  String get _claudeCmd {
-    if (Platform.isWindows) return 'claude.cmd';
-    return 'claude';
-  }
+  late final String _claudeCmd = Platform.isWindows ? 'claude.cmd' : 'claude';
 
   Future<ProcessResult> _run(
     String cmd,
@@ -49,11 +46,14 @@ class ClaudeCodeService implements AiService {
         Duration(seconds: timeout),
         onTimeout: () => ProcessResult(-1, 1, '', 'timeout'),
       );
-    } catch (_) {
+    } on ProcessException catch (_) {
+      return ProcessResult(-1, 1, '', 'not found');
+    } on OSError catch (_) {
       return ProcessResult(-1, 1, '', 'not found');
     }
   }
 
+  /// Not applicable — ClaudeCodeService uses CLI session auth, not an API key.
   @override
   Future<void> saveApiKey(String apiKey) async {}
 
@@ -63,6 +63,7 @@ class ClaudeCodeService implements AiService {
     _history.clear();
   }
 
+  /// Not applicable — login is handled externally via `claude login` in terminal.
   @override
   Future<void> openApiKeyPage() async {}
 
