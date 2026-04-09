@@ -2,19 +2,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/project_provider.dart';
+import '../providers/theme_controller.dart';
 import '../models/task.dart';
 import '../models/resource.dart';
 import '../widgets/chart_widget.dart';
 import '../widgets/chart_painter.dart';
 import '../widgets/filter_bar.dart';
 import '../widgets/chat_panel.dart';
+import '../widgets/chat_controller.dart';
 import '../services/export_service.dart';
 import 'dart:io';
 
-String _formatDate(DateTime date) =>
-    '${date.day}/${date.month}/${date.year}';
+String _fmtDate(DateTime date) => '${date.day}/${date.month}/${date.year}';
 
-String _resourceTypeToString(ResourceType type) {
+String _resourceTypeLabel(ResourceType type) {
   switch (type) {
     case ResourceType.member:
       return 'Member';
@@ -48,41 +49,135 @@ class _ProjectViewerScreenState extends State<ProjectViewerScreen>
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       appBar: AppBar(
-        title: Consumer<ProjectProvider>(
-          builder: (context, provider, _) =>
-              Text(provider.currentProject?.name ?? 'Project'),
-        ),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back to projects',
           onPressed: () =>
               context.read<ProjectProvider>().clearCurrentProject(),
         ),
-        actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.download),
-            tooltip: 'Export',
-            onSelected: (value) => _export(context, value),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                  value: 'gantt', child: Text('Gantt Chart (HTML)')),
-              PopupMenuItem(
-                  value: 'team', child: Text('Team Planner (HTML)')),
-              PopupMenuItem(
-                  value: 'tasks', child: Text('Task List per Member (HTML)')),
+        title: Consumer<ProjectProvider>(
+          builder: (context, provider, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                provider.currentProject?.name ?? 'Project',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                '${provider.currentResources.length} resources',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
+        ),
+        titleSpacing: 0,
+        actions: [
+          Consumer<ThemeController>(
+            builder: (context, themeCtrl, _) => IconButton(
+              icon: Icon(themeCtrl.icon),
+              tooltip: themeCtrl.tooltip,
+              onPressed: themeCtrl.cycle,
+            ),
+          ),
+          PopupMenuButton<String>(
+            icon: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.download, size: 16, color: colorScheme.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Export',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            tooltip: 'Export',
+            onSelected: (value) => _export(context, value),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'gantt',
+                child: _ExportItem(
+                  icon: Icons.view_timeline_outlined,
+                  label: 'Gantt Chart',
+                  desc: 'HTML',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'team',
+                child: _ExportItem(
+                  icon: Icons.people_outline,
+                  label: 'Team Planner',
+                  desc: 'HTML',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'tasks',
+                child: _ExportItem(
+                  icon: Icons.task_alt_outlined,
+                  label: 'Task List per Member',
+                  desc: 'HTML',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: 'Gantt'),
-            Tab(text: 'Team Planner'),
-            Tab(text: 'Tasks'),
-            Tab(text: 'Resources'),
-          ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(44),
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              tabs: [
+                _TabChip(
+                  icon: Icons.view_timeline_outlined,
+                  label: 'Gantt',
+                  isSelected: true,
+                ),
+                _TabChip(
+                  icon: Icons.people_outline,
+                  label: 'Team Planner',
+                ),
+                _TabChip(
+                  icon: Icons.task_alt_outlined,
+                  label: 'Tasks',
+                ),
+                _TabChip(
+                  icon: Icons.badge_outlined,
+                  label: 'Resources',
+                ),
+              ],
+            ),
+          ),
         ),
       ),
       body: Row(
@@ -94,9 +189,9 @@ class _ProjectViewerScreenState extends State<ProjectViewerScreen>
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
-                    children: const [
-                      _GanttTab(),
-                      _TeamPlannerTab(),
+                    children: [
+                      const _GanttTab(),
+                      const _TeamPlannerTab(),
                       _TasksTab(),
                       _ResourcesTab(),
                     ],
@@ -166,6 +261,61 @@ class _ProjectViewerScreenState extends State<ProjectViewerScreen>
   }
 }
 
+class _TabChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isSelected;
+
+  const _TabChip({
+    required this.icon,
+    required this.label,
+    this.isSelected = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 6),
+          Text(label),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExportItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String desc;
+
+  const _ExportItem({
+    required this.icon,
+    required this.label,
+    required this.desc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: 12),
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 14)),
+            Text(desc, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        )),
+      ],
+    );
+  }
+}
+
 class _GanttTab extends StatelessWidget {
   const _GanttTab();
 
@@ -175,14 +325,16 @@ class _GanttTab extends StatelessWidget {
       builder: (context, provider, _) {
         final tasks = provider.filteredTasks;
         if (tasks.isEmpty) {
-          return const Center(child: Text('No tasks in this period'));
+          return const _EmptyState(
+            icon: Icons.view_timeline_outlined,
+            title: 'No tasks in this period',
+            subtitle: 'Adjust the date range using the filter bar above',
+          );
         }
         return ChartWidget(
           mode: ChartMode.gantt,
           tasks: tasks,
-          members: provider.currentResources
-              .where((r) => r.isMember)
-              .toList(),
+          members: provider.currentResources.where((r) => r.isMember).toList(),
           daysOff: provider.currentDaysOff,
           windowStart: provider.filterWindowStart,
           windowEnd: provider.filterWindowEnd,
@@ -202,7 +354,11 @@ class _TeamPlannerTab extends StatelessWidget {
         final members =
             provider.currentResources.where((r) => r.isMember).toList();
         if (members.isEmpty) {
-          return const Center(child: Text('No team members in this project'));
+          return const _EmptyState(
+            icon: Icons.people_outline,
+            title: 'No team members',
+            subtitle: 'Add resources to see the team planner',
+          );
         }
         return ChartWidget(
           mode: ChartMode.teamPlanner,
@@ -217,182 +373,414 @@ class _TeamPlannerTab extends StatelessWidget {
   }
 }
 
-class _TasksTab extends StatelessWidget {
+class _TasksTab extends StatefulWidget {
   const _TasksTab();
 
   @override
+  State<_TasksTab> createState() => _TasksTabState();
+}
+
+class _TasksTabState extends State<_TasksTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Consumer<ProjectProvider>(
       builder: (context, provider, _) {
         final tasks = provider.filteredTasks;
         if (tasks.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.task_alt, size: 64, color: Colors.grey),
-                SizedBox(height: 16),
-                Text('No tasks in this period'),
-              ],
-            ),
+          return const _EmptyState(
+            icon: Icons.task_alt_outlined,
+            title: 'No tasks in this period',
+            subtitle: 'Adjust the date range using the filter bar above',
           );
         }
         return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
           itemCount: tasks.length,
-          itemBuilder: (context, index) =>
-              _TaskTile(task: tasks[index]),
+          itemBuilder: (context, index) => _TaskCard(task: tasks[index]),
         );
       },
     );
   }
 }
 
-class _TaskTile extends StatelessWidget {
+class _TaskCard extends StatelessWidget {
   final Task task;
-  const _TaskTile({required this.task});
+
+  const _TaskCard({required this.task});
+
+  String _extractUid(String taskId) {
+    // Task IDs are formatted as 'task_$uid'
+    if (taskId.startsWith('task_')) return taskId.substring(5);
+    return taskId;
+  }
+
+  void _tagTask(BuildContext context) {
+    final controller = context.read<ChatController>();
+    controller.addTag(TaskTag(
+      taskId: task.id,
+      uid: _extractUid(task.id),
+      name: task.name,
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: task.isMilestone
-              ? Colors.amber.shade100
-              : Colors.blue.shade100,
-          child: Icon(
-            task.isMilestone ? Icons.flag : Icons.task,
-            color: task.isMilestone ? Colors.amber : Colors.blue,
-            size: 20,
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isMilestone = task.isMilestone;
+    final isSummary = task.isSummary;
+    final progress = task.percentComplete ?? 0;
+
+    final accentColor = isMilestone
+        ? const Color(0xFFF59E0B)
+        : isSummary
+            ? const Color(0xFF6366F1)
+            : const Color(0xFF10B981);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: () => _tagTask(context),
+        borderRadius: BorderRadius.circular(12),
+        child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  // Status indicator dot
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: accentColor.withValues(alpha: 0.3),
+                          blurRadius: 4,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  // Task type badge
+                  if (isMilestone)
+                    _TypeBadge(label: 'Milestone', color: const Color(0xFFF59E0B))
+                  else if (isSummary)
+                    _TypeBadge(label: 'Summary', color: const Color(0xFF6366F1)),
+                  if (isMilestone || isSummary) const SizedBox(width: 6),
+                  // Task name
+                  Expanded(
+                    child: Text(
+                      task.name,
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  // Progress percentage
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '$progress%',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Progress bar
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progress / 100,
+                  minHeight: 5,
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation(accentColor),
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Date info row
+              Row(
+                children: [
+                  if (task.startDate != null) ...[
+                    Icon(Icons.play_arrow_outlined, size: 14, color: colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Text(
+                      _fmtDate(task.startDate!),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 12),
+                  Icon(Icons.arrow_right_alt, size: 14, color: colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  if (task.finishDate != null) ...[
+                    Icon(Icons.stop_outlined, size: 14, color: colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Text(
+                      _fmtDate(task.finishDate!),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  Icon(Icons.schedule, size: 14, color: colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${task.durationDays}d',
+                    style: textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        title: Text(task.name),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (task.startDate != null)
-              Text('Start: ${_formatDate(task.startDate!)}'),
-            if (task.finishDate != null)
-              Text('Finish: ${_formatDate(task.finishDate!)}'),
-            const SizedBox(height: 4),
-            LinearProgressIndicator(
-              value: (task.percentComplete ?? 0) / 100,
-              minHeight: 4,
-            ),
-          ],
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              '${task.percentComplete ?? 0}%',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            Text(
-              '${task.durationDays}d',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+      ),
+      ),
+    );
+  }
+}
+
+class _TypeBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _TypeBadge({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: color,
         ),
       ),
     );
   }
 }
 
-class _ResourcesTab extends StatelessWidget {
+class _ResourcesTab extends StatefulWidget {
   const _ResourcesTab();
 
   @override
+  State<_ResourcesTab> createState() => _ResourcesTabState();
+}
+
+class _ResourcesTabState extends State<_ResourcesTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Consumer<ProjectProvider>(
       builder: (context, provider, _) {
         final resources = provider.currentResources;
         if (resources.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.people, size: 64, color: Colors.grey),
-                SizedBox(height: 16),
-                Text('No resources yet'),
-              ],
-            ),
+          return const _EmptyState(
+            icon: Icons.badge_outlined,
+            title: 'No resources yet',
+            subtitle: 'Resources will appear here when added to the project',
           );
         }
         return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
           itemCount: resources.length,
-          itemBuilder: (context, index) =>
-              _ResourceTile(resource: resources[index]),
+          itemBuilder: (context, index) => _ResourceCard(resource: resources[index]),
         );
       },
     );
   }
 }
 
-class _ResourceTile extends StatelessWidget {
+class _ResourceCard extends StatelessWidget {
   final Resource resource;
-  const _ResourceTile({required this.resource});
+
+  const _ResourceCard({required this.resource});
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     final isBackup = resource.isBackup;
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor:
-              isBackup ? Colors.grey.shade100 : Colors.green.shade100,
-          child: Icon(
-            isBackup ? Icons.person_outline : Icons.person,
-            color: isBackup ? Colors.grey : Colors.green,
-            size: 20,
+    final accentColor = isBackup ? colorScheme.outline : const Color(0xFF10B981);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              // Avatar
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                  child: Text(
+                    resource.name.isNotEmpty
+                        ? resource.name[0].toUpperCase()
+                        : '?',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              // Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      resource.name,
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontStyle: isBackup ? FontStyle.italic : null,
+                        color: isBackup ? colorScheme.outline : null,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _resourceTypeLabel(resource.type),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Badge
+              if (isBackup)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Backup',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.outline,
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
-        title: Text(
-          resource.name,
-          style: isBackup
-              ? const TextStyle(
-                  color: Colors.grey, fontStyle: FontStyle.italic)
-              : null,
-        ),
-        subtitle: Text('Type: ${_resourceTypeToString(resource.type)}'),
-        trailing: isBackup
-            ? const Chip(
-                label: Text('Backup',
-                    style: TextStyle(fontSize: 10)),
-                padding: EdgeInsets.zero,
-              )
-            : null,
       ),
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
+class _EmptyState extends StatelessWidget {
   final IconData icon;
-  final String label;
-  final String value;
+  final String title;
+  final String subtitle;
 
-  const _InfoRow({
+  const _EmptyState({
     required this.icon,
-    required this.label,
-    required this.value,
+    required this.title,
+    required this.subtitle,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: Colors.grey[600]),
-          const SizedBox(width: 8),
-          Text('$label: ',
-              style: TextStyle(color: Colors.grey[600])),
-          Text(value,
-              style: const TextStyle(fontWeight: FontWeight.w500)),
-        ],
+    final colorScheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(
+                icon,
+                size: 32,
+                color: colorScheme.primary.withValues(alpha: 0.5),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     );
   }
