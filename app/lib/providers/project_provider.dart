@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/project.dart';
@@ -30,7 +33,15 @@ class ProjectProvider with ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  StreamSubscription<FileSystemEvent>? _fileWatcher;
+  Timer? _reloadDebounce;
+
   DateTime _filterAnchorDate = _currentWeekMonday();
+
+  late List<Task> _cachedFilteredTasks;
+  late Map<String, DaysOff> _cachedDaysOff;
+  bool _filterCacheValid = false;
+  bool _daysOffCacheValid = false;
 
   static DateTime _currentWeekMonday() {
     final now = DateTime.now();
@@ -54,44 +65,53 @@ class ProjectProvider with ChangeNotifier {
   DateTime get filterWindowEnd =>
       _filterAnchorDate.add(const Duration(days: 14));
 
-  List<Task> get filteredTasks => _currentTasks.where((t) {
+  List<Task> get filteredTasks {
+    if (!_filterCacheValid) {
+      _cachedFilteredTasks = _currentTasks.where((t) {
         if (t.startDate == null && t.finishDate == null) return false;
-        final start = t.startDate ?? t.finishDate!;
-        final end = t.finishDate ?? t.startDate!;
-        return !end.isBefore(filterWindowStart) &&
-            !start.isAfter(filterWindowEnd);
+        final rawStart = t.startDate ?? t.finishDate!;
+        final rawEnd = t.finishDate ?? t.startDate!;
+        // Normalize to midnight to avoid time-component mismatches with window bounds
+        final start = DateTime(rawStart.year, rawStart.month, rawStart.day);
+        final end = DateTime(rawEnd.year, rawEnd.month, rawEnd.day);
+        return !end.isBefore(filterWindowStart) && !start.isAfter(filterWindowEnd);
       }).toList();
+      _filterCacheValid = true;
+    }
+    return _cachedFilteredTasks;
+  }
 
   Map<String, DaysOff> get currentDaysOff {
     if (!_initialized) return {};
-    return {
-      for (final d in _daysOffBox.values
-          .where((d) => _currentResources.any((r) => r.id == d.resourceId)))
-        d.resourceId: d
-    };
+    if (!_daysOffCacheValid) {
+      _cachedDaysOff = {
+        for (final d in _daysOffBox.values
+            .where((d) => _currentResources.any((r) => r.id == d.resourceId)))
+          d.resourceId: d
+      };
+      _daysOffCacheValid = true;
+    }
+    return _cachedDaysOff;
   }
 
-  /// Sets the filter anchor to the Monday of the week containing the earliest
-  /// task start date.  Falls back to the current week when the list is empty.
-  void _anchorFilterToTasks(List<Task> tasks) {
-    final starts = tasks
-        .where((t) => t.startDate != null)
-        .map((t) => t.startDate!)
-        .toList();
-    if (starts.isEmpty) return;
-    final earliest = starts.reduce((a, b) => a.isBefore(b) ? a : b);
-    final d = DateTime(earliest.year, earliest.month, earliest.day);
-    _filterAnchorDate = d.subtract(Duration(days: d.weekday - 1));
+  /// Resets the filter anchor to the Monday of the current week, so the
+  /// visible window is centered on Today (same effect as pressing the Today
+  /// button). Used when loading a project so the view always opens on Today.
+  void _anchorFilterToToday() {
+    _filterAnchorDate = _currentWeekMonday();
+    _filterCacheValid = false;
   }
 
   void shiftFilter(int weeks) {
     _filterAnchorDate =
         _filterAnchorDate.add(Duration(days: weeks * 7));
+    _filterCacheValid = false;
     notifyListeners();
   }
 
   void resetFilterToCurrentWeek() {
     _filterAnchorDate = _currentWeekMonday();
+    _filterCacheValid = false;
     notifyListeners();
   }
 
@@ -164,18 +184,25 @@ class ProjectProvider with ChangeNotifier {
         _currentTasks = _tasksBox.values
             .where((t) => t.projectId == projectId)
             .toList();
+        _filterCacheValid = false;
 
         // Load resources
         _currentResources = _resourcesBox.values
             .where((r) => r.projectId == projectId)
             .toList();
+        _daysOffCacheValid = false;
 
         // Load assignments
         _currentAssignments = _assignmentsBox.values
             .where((a) => _currentTasks.any((t) => t.id == a.taskId))
             .toList();
 
-        _anchorFilterToTasks(_currentTasks);
+        _anchorFilterToToday();
+
+        // Start watching the source XML file for external changes
+        if (_currentProject!.filePath != null) {
+          _watchFile(_currentProject!.filePath!);
+        }
       }
     } catch (e) {
       _errorMessage = 'Failed to load project: $e';
@@ -200,26 +227,27 @@ class ProjectProvider with ChangeNotifier {
 
       if (fileType == 'xml') {
         final result = await MsProjectParser.parseXmlFile(filePath);
-        print('PROVIDER DEBUG: Result keys: ${result.keys.toList()}');
         final project = result['project'] as Project;
         final tasks = result['tasks'] as List<Task>?;
-        print('PROVIDER DEBUG: Tasks from result: $tasks (${tasks?.length ?? 0} items)');
         final resources = result['resources'] as List<Resource>?;
-        print('PROVIDER DEBUG: Resources from result: $resources (${resources?.length ?? 0} items)');
 
         final daysOff = result['daysOff'] as List<DaysOff>?;
         final assignments = result['assignments'] as List<Assignment>?;
-        await _saveProject(project, tasks: tasks, resources: resources, daysOff: daysOff);
+        await _saveProject(project, tasks: tasks, resources: resources, assignments: assignments, daysOff: daysOff);
 
         // Load into current view
         _currentProject = project;
         _currentTasks = tasks ?? [];
         _currentResources = resources ?? [];
         _currentAssignments = assignments ?? [];
+        _filterCacheValid = false;
+        _daysOffCacheValid = false;
 
-        // Auto-anchor the filter to the Monday of the week containing the
-        // project's earliest task start date, so the Team Planner shows data.
-        _anchorFilterToTasks(_currentTasks);
+        // Anchor the filter at the current week so the view opens on Today
+        // (same effect as pressing the Today button).
+        _anchorFilterToToday();
+
+        _watchFile(filePath);
 
         return true;
       } else {
@@ -235,8 +263,49 @@ class ProjectProvider with ChangeNotifier {
     }
   }
 
+  /// Load a Microsoft Project file from raw bytes (used on web where file path is unavailable).
+  Future<bool> loadMsProjectFileFromBytes(String fileName, Uint8List bytes) async {
+    if (!_initialized) {
+      _errorMessage = 'Storage not ready yet. Please try again.';
+      return false;
+    }
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final content = String.fromCharCodes(bytes);
+      final result = await compute(
+        (String xml) => MsProjectParser.parseXmlString(xml),
+        content,
+      );
+      final project = result['project'] as Project;
+      final tasks = result['tasks'] as List<Task>?;
+      final resources = result['resources'] as List<Resource>?;
+      final daysOff = result['daysOff'] as List<DaysOff>?;
+      final assignments = result['assignments'] as List<Assignment>?;
+      await _saveProject(project, tasks: tasks, resources: resources, assignments: assignments, daysOff: daysOff);
+
+      _currentProject = project;
+      _currentTasks = tasks ?? [];
+      _currentResources = resources ?? [];
+      _currentAssignments = assignments ?? [];
+      _filterCacheValid = false;
+      _daysOffCacheValid = false;
+      _anchorFilterToToday();
+
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to load file: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Save a project and its related data to storage
-  Future<void> _saveProject(Project project, {List<Task>? tasks, List<Resource>? resources, List<DaysOff>? daysOff}) async {
+  Future<void> _saveProject(Project project, {List<Task>? tasks, List<Resource>? resources, List<Assignment>? assignments, List<DaysOff>? daysOff}) async {
     // Save project
     await _projectsBox.put(project.id, project);
 
@@ -254,8 +323,17 @@ class ProjectProvider with ChangeNotifier {
       }
     }
 
-    // Save days off
+    // Save assignments
+    if (assignments != null) {
+      for (final assignment in assignments) {
+        await _assignmentsBox.put(assignment.id, assignment);
+      }
+    }
+
+    // Save days off — clear ALL stale entries first so data from a previously
+    // loaded project (which may share resource UIDs) does not bleed through.
     if (daysOff != null) {
+      await _daysOffBox.clear();
       for (final d in daysOff) {
         await _daysOffBox.put(d.resourceId, d);
       }
@@ -279,16 +357,33 @@ class ProjectProvider with ChangeNotifier {
   Future<void> deleteProject(String projectId) async {
     await _projectsBox.delete(projectId);
 
-    // Delete related tasks, resources, and assignments
-    for (var task in _tasksBox.values.where((t) => t.projectId == projectId)) {
-      await _tasksBox.delete(task.id);
+    // Collect task IDs for this project before deleting
+    final projectTaskIds = _tasksBox.values
+        .where((t) => t.projectId == projectId)
+        .map((t) => t.id)
+        .toSet();
+
+    // Delete related tasks
+    for (final taskId in projectTaskIds) {
+      await _tasksBox.delete(taskId);
     }
+    // Delete related resources
     for (var resource in _resourcesBox.values.where((r) => r.projectId == projectId)) {
       await _resourcesBox.delete(resource.id);
     }
+    // Delete related assignments (using the task IDs we collected)
     for (var assignment in _assignmentsBox.values.where((a) =>
-        _currentTasks.any((t) => t.id == a.taskId && t.projectId == projectId))) {
+        projectTaskIds.contains(a.taskId))) {
       await _assignmentsBox.delete(assignment.id);
+    }
+    // Delete related days off
+    final projectResourceIds = _resourcesBox.values
+        .where((r) => r.projectId == projectId)
+        .map((r) => r.id)
+        .toSet();
+    for (var d in _daysOffBox.values.where((d) =>
+        projectResourceIds.contains(d.resourceId))) {
+      await _daysOffBox.delete(d.resourceId);
     }
 
     if (_currentProject?.id == projectId) {
@@ -309,12 +404,86 @@ class ProjectProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Watch the XML file for external changes and auto-reload.
+  void _watchFile(String filePath) {
+    if (kIsWeb) return;
+    _stopWatching();
+    final file = File(filePath);
+    if (!file.existsSync()) return;
+    // Watch the parent directory — more reliable on Windows
+    final dir = file.parent;
+    final fileName = file.uri.pathSegments.last;
+    _fileWatcher = dir.watch().listen((event) {
+      if (event.path.endsWith(fileName)) {
+        _reloadDebounce?.cancel();
+        _reloadDebounce = Timer(const Duration(milliseconds: 500), () {
+          _reloadCurrentFile();
+        });
+      }
+    });
+  }
+
+  void _stopWatching() {
+    _reloadDebounce?.cancel();
+    _reloadDebounce = null;
+    _fileWatcher?.cancel();
+    _fileWatcher = null;
+  }
+
+  /// Re-parse the current project's XML file and refresh the view.
+  /// Can be called externally (e.g. after AI/MCP tool updates the file).
+  Future<void> reloadFromFile() => _reloadCurrentFile();
+
+  Future<void> _reloadCurrentFile() async {
+    final currentId = _currentProject?.id;
+    final path = _currentProject?.filePath;
+    if (currentId == null || path == null || !File(path).existsSync()) return;
+
+    try {
+      final content = await File(path).readAsString();
+      final result = MsProjectParser.parseXmlString(content, path);
+      final project = result['project'] as Project;
+      final tasks = result['tasks'] as List<Task>? ?? [];
+      final resources = result['resources'] as List<Resource>? ?? [];
+      final assignments = result['assignments'] as List<Assignment>? ?? [];
+      final daysOff = result['daysOff'] as List<DaysOff>? ?? [];
+
+      // Reuse the existing project ID so Hive updates in-place
+      project.id = currentId;
+      for (final t in tasks) {
+        t.projectId = currentId;
+      }
+      for (final r in resources) {
+        r.projectId = currentId;
+      }
+
+      await _saveProject(project,
+          tasks: tasks,
+          resources: resources,
+          assignments: assignments,
+          daysOff: daysOff);
+
+      _currentProject = project;
+      _currentTasks = tasks;
+      _currentResources = resources;
+      _currentAssignments = assignments;
+      _filterCacheValid = false;
+      _daysOffCacheValid = false;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('File watcher reload failed: $e');
+    }
+  }
+
   /// Clear the current project
   void clearCurrentProject() {
+    _stopWatching();
     _currentProject = null;
     _currentTasks = [];
     _currentResources = [];
     _currentAssignments = [];
+    _filterCacheValid = false;
+    _daysOffCacheValid = false;
     notifyListeners();
   }
 
@@ -326,6 +495,7 @@ class ProjectProvider with ChangeNotifier {
 
   @override
   void dispose() {
+    _stopWatching();
     _projectsBox.close();
     _tasksBox.close();
     _resourcesBox.close();
