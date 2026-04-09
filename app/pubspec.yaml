@@ -61,6 +61,15 @@ dependencies:
   # Open URLs in browser
   url_launcher: ^6.3.1
 
+  # Typography
+  google_fonts: ^6.2.1
+
+  # Theme preference persistence
+  shared_preferences: ^2.3.5
+
+  # Markdown rendering in chat
+  flutter_markdown: ^0.7.6
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
