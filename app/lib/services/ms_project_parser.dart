@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:xml/xml.dart';
 import '../models/project.dart';
 import '../models/task.dart';
@@ -75,34 +75,6 @@ class MsProjectParser {
     };
   }
 
-  /// Find the Project element (handles different namespaces)
-  static XmlElement? _findProjectElement(XmlElement root) {
-    // Try without namespace first
-    var project = root.findElements('Project').firstOrNull;
-    if (project != null) return project;
-
-    // Try with common Microsoft Project namespaces
-    const namespaces = [
-      'http://schemas.microsoft.com/project',
-      'http://schemas.microsoft.com/project/2007',
-      'http://schemas.microsoft.com/project/2010',
-      'http://schemas.microsoft.com/project/2013',
-      'http://schemas.microsoft.com/project/2016',
-    ];
-
-    for (final ns in namespaces) {
-      project = root.findElements('Project', namespace: ns).firstOrNull;
-      if (project != null) return project;
-    }
-
-    // Check if root itself is the Project element
-    if (root.localName == 'Project') {
-      return root;
-    }
-
-    return null;
-  }
-
   /// Parse project metadata from Project element
   static Project _parseProject(XmlElement projectElement, String? filePath) {
     final name = _getText(projectElement, 'Name') ?? 'Untitled Project';
@@ -145,17 +117,17 @@ class MsProjectParser {
     // Find Tasks element with namespace handling
     final tasksElement = _findChildElement(projectElement, 'Tasks');
     if (tasksElement == null) {
-      print('DEBUG: Tasks element not found');
-      print('DEBUG: Project element has ${projectElement.childElements.length} children');
+      debugPrint('DEBUG: Tasks element not found');
+      debugPrint('DEBUG: Project element has ${projectElement.childElements.length} children');
       for (final child in projectElement.childElements) {
-        print('DEBUG: Child element: ${child.localName}');
+        debugPrint('DEBUG: Child element: ${child.localName}');
       }
       return [];
     }
 
     // Find all Task elements with namespace handling
     final taskElements = _findAllChildElements(tasksElement, 'Task');
-    print('DEBUG: Found ${taskElements.length} tasks');
+    debugPrint('DEBUG: Found ${taskElements.length} tasks');
     final tasks = <Task>[];
 
     for (final taskElement in taskElements) {
@@ -164,20 +136,22 @@ class MsProjectParser {
         tasks.add(task);
       } catch (e, s) {
         // Skip invalid tasks
-        print('DEBUG: Failed to parse task: $e');
-        print('DEBUG: Stack: $s');
+        debugPrint('DEBUG: Failed to parse task: $e');
+        debugPrint('DEBUG: Stack: $s');
         continue;
       }
     }
 
-    print('DEBUG: Successfully parsed ${tasks.length} tasks');
+    debugPrint('DEBUG: Successfully parsed ${tasks.length} tasks');
     return tasks;
   }
 
   /// Parse a single Task element
   static Task _parseTask(XmlElement taskElement, String projectId) {
-    print('DEBUG: _parseTask called for UID');
     final uid = _getInt(taskElement, 'UID');
+    if (uid == null) {
+      throw FormatException('Task element missing UID');
+    }
     final name = _getText(taskElement, 'Name') ?? 'Unnamed Task';
 
     final wbs = _getInt(taskElement, 'WBS');
@@ -218,8 +192,6 @@ class MsProjectParser {
     // Predecessors - each PredecessorLink is a direct child of the task element
     final predecessorLinkElements = _findAllChildElements(taskElement, 'PredecessorLink');
     final predecessors = _parsePredecessors(predecessorLinkElements);
-
-    print('DEBUG: Created task: ${name}, ID: task_$uid');
 
     return Task(
       id: 'task_$uid',
@@ -518,19 +490,24 @@ class MsProjectParser {
     }
   }
 
-  /// Parse duration in MS Project format (e.g., "PT8H0M0S" for 8 hours)
+  /// Parse duration in MS Project format (e.g., "PT8H0M0S", "P5DT4H")
   /// Returns duration in minutes
   static int _parseDuration(String? text) {
     if (text == null || text.isEmpty) return 0;
 
-    // ISO 8601 duration format: PT[n]H[n]M[n]S
-    if (text.startsWith('PT')) {
+    // ISO 8601 duration format: P[n]DT[n]H[n]M[n]S
+    if (text.startsWith('P')) {
+      int days = 0;
       int hours = 0;
       int minutes = 0;
 
+      final daysMatch = RegExp(r'(\d+)D').firstMatch(text);
       final hoursMatch = RegExp(r'(\d+)H').firstMatch(text);
       final minutesMatch = RegExp(r'(\d+)M').firstMatch(text);
 
+      if (daysMatch != null) {
+        days = int.parse(daysMatch.group(1)!);
+      }
       if (hoursMatch != null) {
         hours = int.parse(hoursMatch.group(1)!);
       }
@@ -538,7 +515,7 @@ class MsProjectParser {
         minutes = int.parse(minutesMatch.group(1)!);
       }
 
-      return (hours * 60) + minutes;
+      return (days * 8 * 60) + (hours * 60) + minutes;
     }
 
     // Try parsing as plain number (minutes)

@@ -2,6 +2,14 @@ import '../models/task.dart';
 import '../models/resource.dart';
 
 class ExportService {
+  /// Escapes HTML special characters to prevent XSS.
+  static String _esc(String text) => text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
   static const _css = '''
     body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
     h1 { font-size: 16px; margin-bottom: 4px; }
@@ -40,7 +48,7 @@ $body
     required List<Resource> members,
   }) {
     final buf = StringBuffer();
-    buf.writeln('<h1>$projectName — Task List</h1>');
+    buf.writeln('<h1>${_esc(projectName)} — Task List</h1>');
     buf.writeln('<div class="subtitle">Period: '
         '${_fmt(windowStart)} – ${_fmt(windowEnd)}</div>');
 
@@ -56,9 +64,12 @@ $body
     }
 
     for (final member in actualMembers) {
-      final memberTasks =
-          tasks.where((t) => t.resourceId == member.id).toList();
-      buf.writeln('<h2>${member.name}</h2>');
+      final memberTasks = tasks
+          .where((t) => t.resourceId == member.id)
+          .toList()
+        ..sort((a, b) => (a.startDate ?? DateTime(9999))
+            .compareTo(b.startDate ?? DateTime(9999)));
+      buf.writeln('<h2>${_esc(member.name)}</h2>');
       buf.writeln('<table>');
       buf.writeln(
           '<tr><th>Task</th><th>Start</th><th>Finish</th>'
@@ -69,7 +80,7 @@ $body
       }
       for (final t in memberTasks) {
         buf.writeln('<tr>'
-            '<td>${t.name}</td>'
+            '<td>${_esc(t.name)}</td>'
             '<td>${_fmt(t.startDate)}</td>'
             '<td>${_fmt(t.finishDate)}</td>'
             '<td>${t.durationDays}d</td>'
@@ -79,7 +90,7 @@ $body
       buf.writeln('</table>');
     }
 
-    return _wrap('$projectName — Task List', buf.toString());
+    return _wrap('${_esc(projectName)} — Task List', buf.toString());
   }
 
   /// Builds a simple HTML Gantt-style table for the filtered window.
@@ -94,7 +105,7 @@ $body
     final memberMap = {for (final r in members) r.id: r.name};
 
     final buf = StringBuffer();
-    buf.writeln('<h1>$projectName — Gantt Chart</h1>');
+    buf.writeln('<h1>${_esc(projectName)} — Gantt Chart</h1>');
     buf.writeln('<div class="subtitle">Period: '
         '${_fmt(windowStart)} – ${_fmt(windowEnd)}</div>');
     buf.writeln('<table>');
@@ -114,8 +125,8 @@ $body
     // Task rows
     for (final task in tasks) {
       buf.write('<tr>');
-      buf.write('<td>${task.name}</td>');
-      buf.write('<td>${memberMap[task.resourceId] ?? '-'}</td>');
+      buf.write('<td>${_esc(task.name)}</td>');
+      buf.write('<td>${_esc(memberMap[task.resourceId] ?? '-')}</td>');
       for (int i = 0; i < totalDays; i++) {
         final d = windowStart.add(Duration(days: i));
         final inTask = task.startDate != null &&
@@ -136,7 +147,7 @@ $body
     }
 
     buf.writeln('</table>');
-    return _wrap('$projectName — Gantt', buf.toString());
+    return _wrap('${_esc(projectName)} — Gantt', buf.toString());
   }
 
   /// Builds a Team Planner HTML table.
@@ -151,7 +162,7 @@ $body
     final actualMembers = members.where((r) => r.isMember).toList();
 
     final buf = StringBuffer();
-    buf.writeln('<h1>$projectName — Team Planner</h1>');
+    buf.writeln('<h1>${_esc(projectName)} — Team Planner</h1>');
     buf.writeln('<div class="subtitle">Period: '
         '${_fmt(windowStart)} – ${_fmt(windowEnd)}</div>');
     buf.writeln('<table>');
@@ -170,9 +181,12 @@ $body
 
     // Member rows
     for (final member in actualMembers) {
-      final memberTasks =
-          tasks.where((t) => t.resourceId == member.id).toList();
-      buf.write('<tr><td>${member.name}</td>');
+      final memberTasks = tasks
+          .where((t) => t.resourceId == member.id)
+          .toList()
+        ..sort((a, b) => (a.startDate ?? DateTime(9999))
+            .compareTo(b.startDate ?? DateTime(9999)));
+      buf.write('<tr><td>${_esc(member.name)}</td>');
       for (int i = 0; i < totalDays; i++) {
         final d = windowStart.add(Duration(days: i));
         final dayTasks = memberTasks.where((t) =>
@@ -183,7 +197,7 @@ $body
         final isWeekend =
             d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
         if (dayTasks.isNotEmpty) {
-          final names = dayTasks.map((t) => t.name).join(', ');
+          final names = dayTasks.map((t) => _esc(t.name)).join(', ');
           buf.write(
               '<td style="background:#4f8ef7;color:white;font-size:9px">'
               '$names</td>');
@@ -197,6 +211,6 @@ $body
     }
 
     buf.writeln('</table>');
-    return _wrap('$projectName — Team Planner', buf.toString());
+    return _wrap('${_esc(projectName)} — Team Planner', buf.toString());
   }
 }
