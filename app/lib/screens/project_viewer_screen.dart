@@ -8,8 +8,7 @@ import '../models/resource.dart';
 import '../widgets/chart_widget.dart';
 import '../widgets/chart_painter.dart';
 import '../widgets/filter_bar.dart';
-import '../widgets/chat_panel.dart';
-import '../widgets/chat_controller.dart';
+import '../widgets/terminal_panel.dart';
 import '../services/export_service.dart';
 import 'dart:io';
 
@@ -200,7 +199,7 @@ class _ProjectViewerScreenState extends State<ProjectViewerScreen>
               ],
             ),
           ),
-          const ChatPanel(),
+          const TerminalPanel(),
         ],
       ),
     );
@@ -412,21 +411,6 @@ class _TaskCard extends StatelessWidget {
 
   const _TaskCard({required this.task});
 
-  String _extractUid(String taskId) {
-    // Task IDs are formatted as 'task_$uid'
-    if (taskId.startsWith('task_')) return taskId.substring(5);
-    return taskId;
-  }
-
-  void _tagTask(BuildContext context) {
-    final controller = context.read<ChatController>();
-    controller.addTag(TaskTag(
-      taskId: task.id,
-      uid: _extractUid(task.id),
-      name: task.name,
-    ));
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -443,10 +427,7 @@ class _TaskCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () => _tagTask(context),
-        borderRadius: BorderRadius.circular(12),
-        child: Card(
+      child: Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -559,7 +540,6 @@ class _TaskCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
       ),
     );
   }

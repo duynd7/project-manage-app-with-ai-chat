@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "project-manage": {
+      "command": "c:\\vng\\project_manage\\mcp_server\\bin\\mcp_server_v3.exe",
+      "args": []
+    }
+  }
+}

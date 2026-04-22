@@ -4,7 +4,6 @@ import 'providers/project_provider.dart';
 import 'providers/theme_controller.dart';
 import 'screens/home_screen.dart';
 import 'theme/app_theme.dart';
-import 'widgets/chat_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +18,6 @@ class MyApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => ProjectProvider()..initialize()),
-        ChangeNotifierProvider(create: (_) => ChatController()),
         ChangeNotifierProvider(create: (_) => ThemeController()..load()),
       ],
       child: Consumer<ThemeController>(

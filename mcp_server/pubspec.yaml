@@ -1,0 +1,10 @@
+name: mcp_server
+description: MCP stdio server for project management XML files
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.4
+
+dependencies:
+  xml: ^6.5.0

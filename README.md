@@ -1,131 +1,110 @@
 # Project Management Application
 
-An offline-first Flutter application for managing projects with Microsoft Project file support and AI agent integration.
+An offline-first Flutter desktop app for managing Microsoft Project XML files with a built-in Claude Code terminal panel.
 
 ## Features
 
 - [x] Open Microsoft Project XML files (.xml)
-- [x] View project tasks and resources
-- [x] Create new projects
-- [x] Delete projects
-- [x] AI agent integration via MCP
-- [x] Offline-first functionality with Hive storage
+- [x] Gantt chart and Team Planner views with scrollable timeline
+- [x] Tasks / Resources tabs with filtering
+- [x] Export views to HTML (Gantt, Team Planner, Task List)
+- [x] Light / Dark / System theme toggle
+- [x] Offline-first storage (Hive)
+- [x] Embedded `claude` CLI terminal panel (xterm + native PTY)
+- [x] MCP server exposing project data to Claude — 13 tools (read/list/add/update/delete tasks, resources, days-off, workload, bulk update)
 - [ ] Microsoft Project binary (.mpp) file support
-- [ ] Task editing and creation in UI
-- [ ] Resource management in UI
-- [ ] Gantt chart view
-- [ ] Export projects to XML
+- [ ] In-app task editing (tasks can be edited via MCP tools today)
 
-## Project Structure
+## Architecture
 
 ```
 project_manage/
-├── CLAUDE.md              # Project documentation and AI agent instructions
-├── README.md              # This file
-├── .claude/
-│   └── skills/
-│       └── project-manage.md  # AI agent skill definition
-└── app/                   # Flutter application
-    ├── lib/
-    │   ├── main.dart              # App entry point
-    │   ├── models/               # Data models
-    │   │   ├── project.dart
-    │   │   ├── task.dart
-    │   │   ├── resource.dart
-    │   │   └── assignment.dart
-    │   ├── providers/            # State management
-    │   │   └── project_provider.dart
-    │   ├── services/             # Business logic
-    │   │   ├── ms_project_parser.dart     # MS Project XML parser
-    │   │   ├── ai_mcp_server.dart        # MCP server for AI
-    │   │   └── project_file_manager.dart   # File manipulation
-    │   ├── screens/              # UI screens
-    │   │   ├── home_screen.dart
-    │   │   └── project_viewer_screen.dart
-    │   └── widgets/              # Reusable widgets
-    ├── test/
-    └── pubspec.yaml           # Flutter dependencies
+├── app/                       # Flutter desktop app (Windows / macOS / Linux)
+│   ├── lib/
+│   │   ├── main.dart
+│   │   ├── models/            # Hive-backed: Project, Task, Resource, Assignment, DaysOff
+│   │   ├── providers/         # project_provider, theme_controller
+│   │   ├── services/
+│   │   │   ├── ms_project_parser.dart
+│   │   │   ├── export_service.dart
+│   │   │   ├── project_file_manager.dart
+│   │   │   └── current_project_sink.dart   # shares open-project path with MCP server
+│   │   ├── screens/           # home_screen, project_viewer_screen
+│   │   └── widgets/           # chart, filter bar, terminal_panel (xterm/pty)
+│   └── test/
+├── mcp_server/                # Standalone Dart MCP stdio server
+│   ├── bin/mcp_server.dart
+│   └── lib/
+│       ├── mcp_stdio_server.dart
+│       └── project_xml_service.dart
+├── scripts/                   # Python helpers for XML generation / edits
+├── docs/                      # Per-project notes (kvtm, kvtm-godot, cdm, …)
+├── projects/                  # Project XML files (gitignored)
+└── .mcp.json                  # Points Claude Code at the compiled MCP server
 ```
+
+### How the app and Claude share state
+
+1. User opens a project in the Flutter app.
+2. `CurrentProjectSink` writes the XML path to `~/.config/project_manage/current_project.txt`.
+3. The embedded terminal runs `claude` — user runs `/login` themselves on first use.
+4. MCP server tools default to the path from the shared state file, so Claude never needs to know or be told which project is open. Switching projects in the app requires no terminal restart.
 
 ## Getting Started
 
 ### Prerequisites
+- Flutter SDK 3.10.4+
+- Dart SDK 3.10.4+
+- `claude` CLI on PATH (`npm install -g @anthropic-ai/claude-code`)
 
-- Flutter SDK (3.10.4+)
-- Dart SDK (3.10.4+)
-
-### Running the App
-
+### Run the app
 ```bash
 cd app
 flutter pub get
-flutter run -d windows
+flutter run -d windows   # or -d macos / -d linux
 ```
 
-### Running Tests
-
+### Build the MCP server
 ```bash
-cd app
-flutter test
+cd mcp_server
+dart pub get
+dart compile exe bin/mcp_server.dart -o bin/mcp_server_v3.exe
 ```
 
-## AI Agent Integration
+`.mcp.json` already points Claude Code at this binary.
 
-This project includes an AI Agent skill that enables:
-- Reading and writing Microsoft Project files directly
-- Creating, updating, and deleting tasks
-- Managing project resources
-- Analyzing project statistics
+### Tests
+```bash
+cd app && flutter test
+```
 
-The skill definition is at `.claude/skills/project-manage.md`.
+## MCP Tools
 
-### MCP Server Methods
+| Tool | Purpose |
+|------|---------|
+| `read_project` | Full project dump (metadata, tasks, resources) |
+| `list_tasks` | Filter tasks by date, resource, status, critical, milestone, name |
+| `list_resources` | All team members |
+| `get_task` / `update_task` / `add_task` / `delete_task` | Task CRUD |
+| `assign_task` | Assign a resource to a task |
+| `bulk_update_tasks` | Batch updates in one call |
+| `get_project_summary` | Stats: completion, counts, date range |
+| `get_resource_workload` | Per-day load per member with gaps |
+| `list_days_off` / `add_days_off` / `remove_days_off` | Holidays and personal leave |
 
-The `AIMcpServer` class provides the following methods:
-
-| Method | Description |
-|--------|-------------|
-| `list_projects` | List all available projects |
-| `get_project` | Get details of a specific project |
-| `get_tasks` | Get all tasks for a project |
-| `get_resources` | Get all resources for a project |
-| `create_task` | Create a new task |
-| `update_task` | Update an existing task |
-| `delete_task` | Delete a task |
-| `create_resource` | Create a new resource |
-| `update_resource` | Update an existing resource |
-| `assign_resource` | Assign a resource to a task |
-| `get_project_summary` | Get project overview and statistics |
-| `get_task_dependencies` | Get task predecessor relationships |
-| `get_project_statistics` | Get detailed project metrics |
-
-## Development
-
-### Code Organization
-
-- **Models**: HiveObject subclasses with generated adapters for offline storage
-- **Providers**: ChangeNotifier classes for state management using Provider pattern
-- **Services**: Business logic including file parsing, MCP server, and file management
-- **Screens**: Full-screen widgets using Material Design 3
-
-### Adding New Features
-
-1. Create/update model in `lib/models/`
-2. Generate Hive adapters: `flutter pub run build_runner build`
-3. Add service logic in `lib/services/`
-4. Create/update provider in `lib/providers/`
-5. Build UI in `lib/screens/` or `lib/widgets/`
+Every tool has an optional `filePath` — omit it to use the project currently open in the app.
 
 ## Technology Stack
 
-| Component | Technology |
-|-----------|-------------|
-| Framework | Flutter |
+| Component | Tech |
+|-----------|------|
+| Framework | Flutter (desktop) |
 | Language | Dart |
-| State Management | Provider |
-| Storage | Hive (offline-first) |
-| File Parsing | XML package |
-| File Picker | file_picker package |
+| State | Provider |
+| Storage | Hive |
+| XML | `xml` package |
+| Terminal | `xterm` + `flutter_pty` |
+| MCP protocol | JSON-RPC 2.0 over stdio (`2024-11-05`) |
 
 ## License
 

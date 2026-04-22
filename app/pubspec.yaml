@@ -52,12 +52,6 @@ dependencies:
   # UUID Generation
   uuid: ^4.5.1
 
-  # HTTP client for Gemini API
-  http: ^1.2.2
-
-  # Secure storage for Gemini API key
-  flutter_secure_storage: ^9.2.2
-
   # Open URLs in browser
   url_launcher: ^6.3.1
 
@@ -67,8 +61,9 @@ dependencies:
   # Theme preference persistence
   shared_preferences: ^2.3.5
 
-  # Markdown rendering in chat
-  flutter_markdown: ^0.7.6
+  # Terminal emulator + native PTY for embedded claude CLI
+  xterm: ^4.0.0
+  flutter_pty: ^0.4.2
 
 dev_dependencies:
   flutter_test:

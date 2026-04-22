@@ -9,6 +9,7 @@ import '../models/resource.dart';
 import '../models/assignment.dart';
 import '../models/days_off.dart';
 import '../services/ms_project_parser.dart';
+import '../services/current_project_sink.dart';
 
 /// Provider for managing project state
 class ProjectProvider with ChangeNotifier {
@@ -203,6 +204,8 @@ class ProjectProvider with ChangeNotifier {
         if (_currentProject!.filePath != null) {
           _watchFile(_currentProject!.filePath!);
         }
+
+        await CurrentProjectSink.write(_currentProject!.filePath);
       }
     } catch (e) {
       _errorMessage = 'Failed to load project: $e';
@@ -248,6 +251,8 @@ class ProjectProvider with ChangeNotifier {
         _anchorFilterToToday();
 
         _watchFile(filePath);
+
+        await CurrentProjectSink.write(filePath);
 
         return true;
       } else {
@@ -484,6 +489,7 @@ class ProjectProvider with ChangeNotifier {
     _currentAssignments = [];
     _filterCacheValid = false;
     _daysOffCacheValid = false;
+    CurrentProjectSink.write(null);
     notifyListeners();
   }
 
