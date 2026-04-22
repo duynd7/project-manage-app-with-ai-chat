@@ -61,6 +61,9 @@ dependencies:
   # Theme preference persistence
   shared_preferences: ^2.3.5
 
+  # Read app version from pubspec at runtime
+  package_info_plus: ^8.1.1
+
   # Terminal emulator + native PTY for embedded claude CLI
   xterm: ^4.0.0
   flutter_pty: ^0.4.2

@@ -1,2 +1,9 @@
 .worktrees/
 /projects/
+/docs/
+/.claude/skills/
+/.claude/worktrees/
+/.claude/settings.local.json
+/mcp_server/.dart_tool/
+/mcp_server/bin/*.exe
+/app/flutter_01.png

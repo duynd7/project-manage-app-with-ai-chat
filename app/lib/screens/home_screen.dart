@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../models/project.dart';
 import '../providers/project_provider.dart';
@@ -91,11 +92,18 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               Consumer<ProjectProvider>(
-                builder: (context, p, _) => Text(
-                  '${p.projects.length} project${p.projects.length == 1 ? '' : 's'}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                builder: (context, p, _) => FutureBuilder<PackageInfo>(
+                  future: PackageInfo.fromPlatform(),
+                  builder: (context, snap) {
+                    final version =
+                        snap.hasData ? ' · v${snap.data!.version}' : '';
+                    return Text(
+                      '${p.projects.length} project${p.projects.length == 1 ? '' : 's'}$version',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -114,6 +122,11 @@ class HomeScreen extends StatelessWidget {
           icon: const Icon(Icons.upload_file_outlined),
           tooltip: 'Open File',
           onPressed: () => _openFile(context),
+        ),
+        IconButton(
+          icon: const Icon(Icons.info_outline),
+          tooltip: 'About',
+          onPressed: () => _showAbout(context),
         ),
         const SizedBox(width: 4),
       ],
@@ -265,6 +278,31 @@ class HomeScreen extends StatelessWidget {
         ),
       );
     }
+  }
+
+  Future<void> _showAbout(BuildContext context) async {
+    final info = await PackageInfo.fromPlatform();
+    if (!context.mounted) return;
+    showAboutDialog(
+      context: context,
+      applicationName: 'Project Manager',
+      applicationVersion: 'v${info.version} (build ${info.buildNumber})',
+      applicationIcon: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.primary,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(
+          Icons.analytics_outlined,
+          color: Colors.white,
+          size: 22,
+        ),
+      ),
+      applicationLegalese:
+          'Offline-first Microsoft Project XML viewer with an embedded Claude Code terminal.',
+    );
   }
 
   Future<void> _showAddProjectDialog(BuildContext context) async {
